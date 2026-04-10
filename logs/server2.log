@@ -1,0 +1,7 @@
+2024-01-15 10:00:03 INFO  Worker thread pool initialized
+2024-01-15 10:01:12 ERROR Database query timeout after 5000ms
+2024-01-15 10:01:50 INFO  Request processed: GET /api/users 200 OK
+2024-01-15 10:02:10 FATAL Critical disk space low: 95% full
+2024-01-15 10:03:00 INFO  Scheduled job: cleanup started
+2024-01-15 10:04:20 ERROR Connection refused on port 5432
+2024-01-15 10:05:10 INFO  Health check passed

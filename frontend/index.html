@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Log Merger & Analyzer</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet" />
+  <style>
+    /* ── DESIGN SYSTEM ──────────────────────────────────── */
+    :root {
+      --bg:       #0a0e1a;
+      --surface:  #111827;
+      --card:     #1a2235;
+      --border:   #2a3750;
+      --accent:   #00d4aa;
+      --accent2:  #7c3aed;
+      --error:    #f43f5e;
+      --warn:     #f59e0b;
+      --info:     #38bdf8;
+      --text:     #e2e8f0;
+      --muted:    #64748b;
+      --radius:   12px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Syne', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── ANIMATED BACKGROUND ────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 60% 40% at 20% 10%, rgba(0,212,170,0.07) 0%, transparent 60%),
+        radial-gradient(ellipse 50% 60% at 80% 80%, rgba(124,58,237,0.08) 0%, transparent 60%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── HEADER ─────────────────────────────────────────── */
+    header {
+      position: relative;
+      z-index: 1;
+      padding: 2rem 2rem 1rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .logo-icon {
+      width: 48px; height: 48px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.5rem;
+      flex-shrink: 0;
+    }
+
+    .logo-text h1 {
+      font-size: 1.4rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .logo-text p {
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace;
+      margin-top: 2px;
+    }
+
+    .algo-pills {
+      margin-left: auto;
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.65rem;
+      padding: 4px 10px;
+      border-radius: 20px;
+      border: 1px solid;
+      white-space: nowrap;
+    }
+    .pill.green  { color: var(--accent);  border-color: rgba(0,212,170,0.4);  background: rgba(0,212,170,0.08); }
+    .pill.purple { color: #a78bfa;        border-color: rgba(124,58,237,0.4); background: rgba(124,58,237,0.08); }
+    .pill.blue   { color: var(--info);    border-color: rgba(56,189,248,0.4); background: rgba(56,189,248,0.08); }
+
+    /* ── MAIN LAYOUT ─────────────────────────────────────── */
+    main {
+      position: relative;
+      z-index: 1;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 2rem;
+      display: grid;
+      gap: 1.5rem;
+    }
+
+    /* ── UPLOAD ZONE ─────────────────────────────────────── */
+    .upload-section {
+      background: var(--card);
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 2rem;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .upload-section.dragging {
+      border-color: var(--accent);
+      background: rgba(0,212,170,0.05);
+    }
+
+    .upload-header {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .upload-header h2 {
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+
+    .drop-zone {
+      border: 2px dashed rgba(100,116,139,0.4);
+      border-radius: 10px;
+      padding: 2.5rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      background: rgba(255,255,255,0.02);
+    }
+
+    .drop-zone:hover { border-color: var(--accent); background: rgba(0,212,170,0.04); }
+
+    .drop-icon {
+      font-size: 2.5rem;
+      margin-bottom: 0.75rem;
+      display: block;
+    }
+
+    .drop-zone p { color: var(--muted); font-size: 0.9rem; }
+    .drop-zone strong { color: var(--accent); cursor: pointer; }
+
+    #fileInput { display: none; }
+
+    /* File list */
+    .file-list {
+      margin-top: 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .file-chip {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(0,212,170,0.1);
+      border: 1px solid rgba(0,212,170,0.3);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.75rem;
+      color: var(--accent);
+    }
+
+    .file-chip button {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 0.85rem;
+      line-height: 1;
+    }
+    .file-chip button:hover { color: var(--error); }
+
+    /* ── BUTTONS ─────────────────────────────────────────── */
+    .btn-row {
+      display: flex;
+      gap: 1rem;
+      margin-top: 1.5rem;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 0.75rem 1.75rem;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-family: 'Syne', sans-serif;
+      font-size: 0.9rem;
+      font-weight: 600;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #00b894);
+      color: #0a0e1a;
+    }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0,212,170,0.35); }
+    .btn-primary:disabled { opacity: 0.4; transform: none; cursor: not-allowed; }
+
+    .btn-demo {
+      background: rgba(124,58,237,0.15);
+      border: 1px solid rgba(124,58,237,0.4);
+      color: #a78bfa;
+    }
+    .btn-demo:hover { background: rgba(124,58,237,0.25); }
+
+    .btn-clear {
+      background: rgba(244,63,94,0.1);
+      border: 1px solid rgba(244,63,94,0.3);
+      color: var(--error);
+    }
+    .btn-clear:hover { background: rgba(244,63,94,0.2); }
+
+    /* ── SPINNER ─────────────────────────────────────────── */
+    .spinner {
+      display: none;
+      width: 18px; height: 18px;
+      border: 2px solid rgba(10,14,26,0.3);
+      border-top-color: #0a0e1a;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── RESULTS GRID ────────────────────────────────────── */
+    .results-grid {
+      display: none;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+    }
+
+    .results-grid.visible { display: grid; animation: fadeUp 0.4s ease; }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
+
+    /* ── CARDS ───────────────────────────────────────────── */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+    }
+
+    .card-full { grid-column: 1 / -1; }
+
+    .card-title {
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .card-title .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+    }
+    .dot-green  { background: var(--accent); }
+    .dot-purple { background: var(--accent2); }
+    .dot-blue   { background: var(--info); }
+    .dot-red    { background: var(--error); }
+
+    /* ── STATS ───────────────────────────────────────────── */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1rem;
+    }
+
+    .stat-item {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+    }
+
+    .stat-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 0.4rem;
+    }
+
+    .stat-value {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 1.8rem;
+      font-weight: 700;
+    }
+
+    .stat-value.green  { color: var(--accent); }
+    .stat-value.purple { color: #a78bfa; }
+    .stat-value.red    { color: var(--error); }
+    .stat-value.blue   { color: var(--info); }
+
+    .most-frequent {
+      margin-top: 1rem;
+      padding: 0.75rem 1rem;
+      background: rgba(0,212,170,0.07);
+      border: 1px solid rgba(0,212,170,0.2);
+      border-radius: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.75rem;
+      color: var(--accent);
+      word-break: break-all;
+    }
+
+    .most-frequent .mf-label {
+      font-size: 0.65rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 4px;
+    }
+
+    /* ── COMPRESSION BARS ────────────────────────────────── */
+    .compression-visual {
+      margin-top: 0.5rem;
+    }
+
+    .bar-label {
+      display: flex;
+      justify-content: space-between;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .bar-track {
+      height: 10px;
+      background: rgba(255,255,255,0.05);
+      border-radius: 5px;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 5px;
+      transition: width 1s ease;
+    }
+
+    .bar-fill.original   { background: linear-gradient(90deg, #64748b, #94a3b8); }
+    .bar-fill.compressed { background: linear-gradient(90deg, var(--accent), #00b894); }
+
+    .saving-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      background: rgba(0,212,170,0.1);
+      border: 1px solid rgba(0,212,170,0.3);
+      border-radius: 20px;
+      padding: 4px 12px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      color: var(--accent);
+      margin-top: 0.5rem;
+    }
+
+    .huffman-table {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+      gap: 0.4rem;
+      margin-top: 1rem;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+
+    .huff-cell {
+      background: rgba(124,58,237,0.08);
+      border: 1px solid rgba(124,58,237,0.2);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.65rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .huff-char { color: #c4b5fd; }
+    .huff-code { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+
+    /* ── LOG OUTPUT ──────────────────────────────────────── */
+    .log-container {
+      max-height: 320px;
+      overflow-y: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      line-height: 1.7;
+      background: rgba(0,0,0,0.3);
+      border-radius: 8px;
+      padding: 1rem;
+      border: 1px solid var(--border);
+    }
+
+    .log-line {
+      padding: 1px 0;
+      display: flex;
+      gap: 0.5rem;
+      border-bottom: 1px solid rgba(255,255,255,0.02);
+    }
+
+    .log-num {
+      color: var(--muted);
+      min-width: 28px;
+      user-select: none;
+      font-size: 0.65rem;
+      padding-top: 1px;
+    }
+
+    .log-text { flex: 1; word-break: break-all; }
+
+    .log-text.error    { color: var(--error); }
+    .log-text.fatal    { color: #fb7185; }
+    .log-text.warn     { color: var(--warn); }
+    .log-text.info     { color: var(--text); }
+
+    /* ── BIT STRING ──────────────────────────────────────── */
+    .bit-display {
+      margin-top: 1rem;
+      padding: 0.75rem;
+      background: rgba(0,0,0,0.4);
+      border-radius: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.65rem;
+      word-break: break-all;
+      line-height: 1.6;
+      max-height: 80px;
+      overflow-y: auto;
+      color: var(--muted);
+    }
+
+    .bit-display .bit-0 { color: #64748b; }
+    .bit-display .bit-1 { color: var(--accent); }
+
+    /* ── ALGO INFO ───────────────────────────────────────── */
+    .algo-panel {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+    }
+
+    .algo-card {
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+    }
+
+    .algo-name {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 0.4rem;
+    }
+
+    .algo-complexity {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.7rem;
+      color: #a78bfa;
+      margin-bottom: 0.5rem;
+    }
+
+    .algo-desc {
+      font-size: 0.75rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    /* ── SCROLLBAR ───────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ── FOOTER ──────────────────────────────────────────── */
+    footer {
+      position: relative;
+      z-index: 1;
+      text-align: center;
+      padding: 1.5rem;
+      color: var(--muted);
+      font-size: 0.75rem;
+      border-top: 1px solid var(--border);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* ── RESPONSIVE ──────────────────────────────────────── */
+    @media (max-width: 768px) {
+      .results-grid { grid-template-columns: 1fr; }
+      .algo-panel   { grid-template-columns: 1fr; }
+      .stats-grid   { grid-template-columns: repeat(2, 1fr); }
+      .algo-pills   { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── HEADER ───────────────────────────────────────────────── -->
+<header>
+  <div class="logo-icon">⚡</div>
+  <div class="logo-text">
+    <h1>Smart Log Merger & Analyzer</h1>
+    <p>Huffman Compression · Min-Heap Merge · Hash Deduplication</p>
+  </div>
+  <div class="algo-pills">
+    <span class="pill green">Min-Heap O(N log K)</span>
+    <span class="pill blue">Hash O(N)</span>
+    <span class="pill purple">Huffman O(C log C)</span>
+  </div>
+</header>
+
+<!-- ── MAIN ─────────────────────────────────────────────────── -->
+<main>
+
+  <!-- UPLOAD CARD -->
+  <div class="upload-section" id="uploadZone">
+    <div class="upload-header">
+      <span style="font-size:1.3rem">📂</span>
+      <h2>Upload Log Files</h2>
+    </div>
+
+    <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+      <span class="drop-icon">🗂️</span>
+      <p>Drag & drop <strong>.log</strong> or <strong>.txt</strong> files here</p>
+      <p style="margin-top: 0.4rem; font-size: 0.8rem;">or <strong>click to browse</strong> · Max 10 files · 10MB each</p>
+    </div>
+    <input type="file" id="fileInput" multiple accept=".log,.txt" />
+
+    <div class="file-list" id="fileList"></div>
+
+    <div class="btn-row">
+      <button class="btn btn-primary" id="processBtn" onclick="processLogs()" disabled>
+        <div class="spinner" id="spinner"></div>
+        <span id="btnText">⚙️ Process Logs</span>
+      </button>
+      <button class="btn btn-demo" onclick="runDemo()">🎲 Try Demo</button>
+      <button class="btn btn-clear" onclick="clearAll()">✕ Clear</button>
+    </div>
+  </div>
+
+  <!-- ALGORITHM INFO -->
+  <div class="card card-full">
+    <div class="card-title"><span class="dot dot-blue"></span> Algorithms Used</div>
+    <div class="algo-panel">
+      <div class="algo-card">
+        <div class="algo-name">🏔️ Min-Heap (K-Way Merge)</div>
+        <div class="algo-complexity">Time: O(N log K)</div>
+        <div class="algo-desc">Merges K log files simultaneously using a priority queue. Always picks the smallest entry across all files. Efficient even for large K.</div>
+      </div>
+      <div class="algo-card">
+        <div class="algo-name">🔑 Hash Set/Map</div>
+        <div class="algo-complexity">Time: O(N) average</div>
+        <div class="algo-desc">Removes duplicate entries in O(1) per lookup. Also counts log frequencies for finding the most repeated entry.</div>
+      </div>
+      <div class="algo-card">
+        <div class="algo-name">🌳 Huffman Coding</div>
+        <div class="algo-complexity">Time: O(C log C)</div>
+        <div class="algo-desc">Greedy lossless compression. Frequent characters get shorter binary codes. Builds an optimal prefix-free binary tree bottom-up.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESULTS (hidden until processed) -->
+  <div class="results-grid" id="resultsGrid">
+
+    <!-- Summary Stats -->
+    <div class="card">
+      <div class="card-title"><span class="dot dot-green"></span> Log Analysis Summary</div>
+      <div class="stats-grid">
+        <div class="stat-item">
+          <div class="stat-label">Total Logs</div>
+          <div class="stat-value blue" id="totalLogs">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Unique Logs</div>
+          <div class="stat-value green" id="uniqueLogs">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Errors / Fatals</div>
+          <div class="stat-value red" id="errorLogs">—</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-label">Files Merged</div>
+          <div class="stat-value purple" id="fileCount">—</div>
+        </div>
+      </div>
+      <div class="most-frequent" id="mostFrequent" style="display:none">
+        <div class="mf-label">Most Frequent Entry</div>
+        <div id="mfText">—</div>
+      </div>
+    </div>
+
+    <!-- Compression Stats -->
+    <div class="card">
+      <div class="card-title"><span class="dot dot-purple"></span> Huffman Compression</div>
+      <div class="compression-visual">
+        <div class="bar-label"><span>Original</span><span id="origBits">—</span></div>
+        <div class="bar-track"><div class="bar-fill original" id="origBar" style="width:100%"></div></div>
+
+        <div class="bar-label"><span>Compressed</span><span id="compBits">—</span></div>
+        <div class="bar-track"><div class="bar-fill compressed" id="compBar" style="width:0%"></div></div>
+
+        <div class="saving-badge">💾 <span id="savingPct">—</span>% space saved</div>
+      </div>
+
+      <div style="margin-top:1rem">
+        <div class="card-title" style="margin-bottom:0.5rem"><span class="dot dot-purple"></span> Huffman Code Table</div>
+        <div class="huffman-table" id="huffTable"></div>
+      </div>
+    </div>
+
+    <!-- Merged Logs -->
+    <div class="card card-full">
+      <div class="card-title">
+        <span class="dot dot-green"></span> Merged & Deduplicated Logs
+        <span style="margin-left:auto;font-size:0.75rem;color:var(--accent)" id="logCount"></span>
+      </div>
+      <div class="log-container" id="logContainer"></div>
+
+      <div style="margin-top:1rem">
+        <div class="card-title"><span class="dot dot-purple"></span> Compressed Bit String (sample)</div>
+        <div class="bit-display" id="bitDisplay"></div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<footer>
+  DAA Project · Min-Heap + Huffman + Hashing · C++ Backend + Node.js Middleware + HTML/CSS/JS Frontend
+</footer>
+
+<!-- ── JAVASCRIPT ─────────────────────────────────────────── -->
+<script>
+// ── FILE MANAGEMENT ──────────────────────────────────────────
+
+let selectedFiles = [];
+const API_BASE = (() => {
+  const host = window.location.hostname;
+  const port = window.location.port;
+  if ((host === 'localhost' || host === '127.0.0.1') && port === '3000') {
+    return '';
+  }
+  return 'http://localhost:3000';
+})();
+
+const fileInput  = document.getElementById('fileInput');
+const fileList   = document.getElementById('fileList');
+const processBtn = document.getElementById('processBtn');
+const dropZone   = document.getElementById('dropZone');
+const uploadZone = document.getElementById('uploadZone');
+
+// File input change
+fileInput.addEventListener('change', e => addFiles([...e.target.files]));
+
+// Drag & drop
+dropZone.addEventListener('dragover',  e => { e.preventDefault(); uploadZone.classList.add('dragging'); });
+dropZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragging'));
+dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    uploadZone.classList.remove('dragging');
+    addFiles([...e.dataTransfer.files]);
+});
+
+function addFiles(files) {
+  const validExt = ['.log', '.txt'];
+  const maxSizeBytes = 10 * 1024 * 1024;
+  const maxFiles = 10;
+
+  files.forEach(f => {
+    const ext = '.' + (f.name.split('.').pop() || '').toLowerCase();
+    if (!validExt.includes(ext)) return;
+    if (f.size > maxSizeBytes) return;
+    if (selectedFiles.length >= maxFiles) return;
+
+    if (!selectedFiles.find(sf => sf.name === f.name && sf.size === f.size)) {
+      selectedFiles.push(f);
+    }
+  });
+    renderFileList();
+}
+
+function renderFileList() {
+    fileList.innerHTML = '';
+    selectedFiles.forEach((f, i) => {
+        const chip = document.createElement('div');
+        chip.className = 'file-chip';
+        chip.innerHTML = `📄 ${f.name} <button onclick="removeFile(${i})">✕</button>`;
+        fileList.appendChild(chip);
+    });
+    processBtn.disabled = selectedFiles.length === 0;
+}
+
+function removeFile(i) {
+    selectedFiles.splice(i, 1);
+    renderFileList();
+}
+
+function clearAll() {
+    selectedFiles = [];
+    fileInput.value = '';
+    renderFileList();
+    document.getElementById('resultsGrid').classList.remove('visible');
+}
+
+// ── PROCESS LOGS ─────────────────────────────────────────────
+async function processLogs() {
+    if (selectedFiles.length === 0) return;
+    setLoading(true);
+
+    const formData = new FormData();
+    selectedFiles.forEach(f => formData.append('logFiles', f));
+
+    try {
+      const data = await apiFetchJson('/process-logs', { method: 'POST', body: formData });
+      displayResults(data);
+    } catch (err) {
+        alert('Error: ' + err.message);
+    } finally {
+        setLoading(false);
+    }
+}
+
+// ── DEMO MODE ─────────────────────────────────────────────────
+async function runDemo() {
+    setLoading(true);
+    try {
+    const data = await apiFetchJson('/process-demo', { method: 'POST' });
+        displayResults(data);
+    } catch (err) {
+        alert('Error: ' + err.message + '\n\nMake sure the server is running: node server/server.js');
+    } finally {
+        setLoading(false);
+    }
+}
+
+// ── DISPLAY RESULTS ───────────────────────────────────────────
+function displayResults(data) {
+  const payload = normalizePayload(data);
+  const mergedLogs = Array.isArray(payload.mergedLogs) ? payload.mergedLogs : [];
+  const deduplicatedLogs = Array.isArray(payload.deduplicatedLogs) ? payload.deduplicatedLogs : [];
+  const totalLogs = Number.isFinite(payload.totalLogs) ? payload.totalLogs : mergedLogs.length;
+  const filesProcessed = Number.isFinite(payload.filesProcessed) ? payload.filesProcessed : selectedFiles.length;
+  const compressedBits = Number.isFinite(payload.compressedSize) ? payload.compressedSize : 0;
+  const originalBits = mergedLogs.join('\n').length * 8;
+  const savingPercent = originalBits > 0 ? ((originalBits - compressedBits) / originalBits) * 100 : 0;
+
+  document.getElementById('totalLogs').textContent = totalLogs.toLocaleString();
+  document.getElementById('uniqueLogs').textContent = deduplicatedLogs.length.toLocaleString();
+  document.getElementById('fileCount').textContent = filesProcessed.toLocaleString();
+
+  const errorCount = mergedLogs.filter(line => {
+    const lo = String(line).toLowerCase();
+    return lo.includes('error') || lo.includes('fatal') || lo.includes('critical') || lo.includes('exception');
+  }).length;
+  document.getElementById('errorLogs').textContent = errorCount.toLocaleString();
+
+  const freqMap = new Map();
+  mergedLogs.forEach(line => freqMap.set(line, (freqMap.get(line) || 0) + 1));
+  let mostFrequent = '';
+  let mostFrequentCount = 0;
+  for (const [line, count] of freqMap.entries()) {
+    if (count > mostFrequentCount) {
+      mostFrequent = line;
+      mostFrequentCount = count;
+    }
+  }
+
+  if (mostFrequent && mostFrequentCount > 1) {
+    document.getElementById('mfText').textContent = `"${mostFrequent}" (x${mostFrequentCount})`;
+    document.getElementById('mostFrequent').style.display = 'block';
+  } else {
+    document.getElementById('mostFrequent').style.display = 'none';
+  }
+
+  document.getElementById('origBits').textContent = originalBits.toLocaleString() + ' bits';
+  document.getElementById('compBits').textContent = compressedBits.toLocaleString() + ' bits';
+  document.getElementById('savingPct').textContent = Math.max(0, Math.round(savingPercent * 10) / 10);
+
+  setTimeout(() => {
+    document.getElementById('origBar').style.width = '100%';
+    const compWidth = originalBits > 0 ? Math.max(2, (compressedBits / originalBits) * 100) : 0;
+    document.getElementById('compBar').style.width = compWidth + '%';
+  }, 100);
+
+  const huffTable = document.getElementById('huffTable');
+  huffTable.innerHTML = '';
+  for (const [ch, code] of Object.entries(payload.huffmanCodes || {})) {
+    const cell = document.createElement('div');
+    cell.className = 'huff-cell';
+    cell.innerHTML = `<span class="huff-char">'${escHtml(ch)}'</span><span class="huff-code">${escHtml(code)}</span>`;
+    huffTable.appendChild(cell);
+  }
+
+  const sampleBits = Object.values(payload.huffmanCodes || {})
+    .join('')
+    .slice(0, 220);
+  document.getElementById('bitDisplay').innerHTML = sampleBits
+    ? sampleBits.split('').map(b => `<span class="bit-${b}">${b}</span>`).join('') + '...'
+    : 'No bit sample available';
+
+  const container = document.getElementById('logContainer');
+  container.innerHTML = '';
+  document.getElementById('logCount').textContent = mergedLogs.length + ' entries';
+
+  mergedLogs.forEach((line, i) => {
+    const lo = String(line).toLowerCase();
+    let cls = 'info';
+    if (lo.includes('fatal') || lo.includes('critical')) cls = 'fatal';
+    else if (lo.includes('error') || lo.includes('exception')) cls = 'error';
+    else if (lo.includes('warn')) cls = 'warn';
+
+    const row = document.createElement('div');
+    row.className = 'log-line';
+    row.innerHTML = `<span class="log-num">${i + 1}</span><span class="log-text ${cls}">${escHtml(String(line))}</span>`;
+    container.appendChild(row);
+  });
+
+  const resultsGrid = document.getElementById('resultsGrid');
+  resultsGrid.classList.add('visible');
+  resultsGrid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function normalizePayload(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const data = src.result && typeof src.result === 'object' ? src.result : src;
+
+  const mergedLogs = Array.isArray(data.mergedLogs)
+    ? data.mergedLogs
+    : Array.isArray(data.merged_logs)
+      ? data.merged_logs
+      : [];
+
+  const deduplicatedLogs = Array.isArray(data.deduplicatedLogs)
+    ? data.deduplicatedLogs
+    : Array.isArray(data.dedupLogs)
+      ? data.dedupLogs
+      : Array.isArray(data.deduplicated_logs)
+        ? data.deduplicated_logs
+        : [];
+
+  return {
+    mergedLogs,
+    deduplicatedLogs,
+    totalLogs: toNumber(data.totalLogs ?? data.total_logs, mergedLogs.length),
+    filesProcessed: toNumber(data.filesProcessed ?? data.fileCount ?? data.files_processed, selectedFiles.length),
+    compressedSize: toNumber(data.compressedSize ?? data.compressedBits ?? data.compressed_size, 0),
+    huffmanCodes: data.huffmanCodes || data.huffman_codes || {}
+  };
+}
+
+async function apiFetchJson(path, options) {
+  const url = `${API_BASE}${path}`;
+  const res = await fetch(url, options);
+  const rawText = await res.text();
+  let parsed;
+
+  try {
+    parsed = rawText ? JSON.parse(rawText) : {};
+  } catch (_) {
+    throw new Error(`Invalid server response (${res.status}). Check backend on ${API_BASE || window.location.origin}.`);
+  }
+
+  if (!res.ok) {
+    throw new Error(parsed.error || `Server error (${res.status})`);
+  }
+
+  return parsed;
+}
+
+function toNumber(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+// ── UTILITIES ─────────────────────────────────────────────────
+function setLoading(on) {
+    document.getElementById('spinner').style.display = on ? 'block' : 'none';
+    document.getElementById('btnText').textContent   = on ? 'Processing...' : '⚙️ Process Logs';
+    processBtn.disabled = on;
+}
+
+function escHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+</script>
+</body>
+</html>
